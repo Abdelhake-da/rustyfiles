@@ -90,6 +90,27 @@ Output: `target/linux-appimage/rustyfiles-1.3.0-beta.1-x86_64.AppImage`
 Copy the resulting `.AppImage` anywhere and run it (`chmod +x` is already set); on systems
 without FUSE use `APPIMAGE_EXTRACT_AND_RUN=1 ./rustyfiles-1.3.0-beta.1-x86_64.AppImage`.
 
+### Fedora RPM
+
+```bash
+packaging/linux/build-rpm.sh
+```
+
+Output: `target/linux-rpm/rpmbuild/RPMS/x86_64/rustyfiles-1.3.0~beta.1-1.<dist>.x86_64.rpm`
+
+- Needs `rpmbuild` (package `rpm-build` on Fedora/RHEL).
+- RPM's automatic dependency generator records the shared-library requirements
+  (glibc, libgcc, libxcb, libxkbcommon, libxkbcommon-x11) from the binaries.
+- Install with `sudo dnf install ./target/linux-rpm/rpmbuild/RPMS/x86_64/rustyfiles-*.rpm`.
+
+The Fedora 41 container used for testing was created with podman:
+
+```bash
+podman run -dit --name fedora-rustyfiles --network=host \
+  registry.fedoraproject.org/fedora:41 sleep infinity
+podman exec fedora-rustyfiles dnf install -y rpm-build
+```
+
 ## Known limitations
 
 Linux support is a port of the shared code with the Windows-only integrations stubbed:
@@ -115,3 +136,6 @@ Linux support is a port of the shared code with the Windows-only integrations st
   stays alive.
 - AppImage reports its type-2 runtime version and runs the same smoke test until the
   10-second timeout.
+- RPM built with `rpmbuild` in a Fedora 41 podman container and installed with `dnf install`;
+  `rpm -q`/`rpm -V` clean, all shared libraries resolve, and `rustyfiles --state` runs the
+  CLI path and prints the expected JSON error when no instance is running.
