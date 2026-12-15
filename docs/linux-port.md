@@ -75,7 +75,7 @@ compile as empty crates on non-Linux targets, matching the existing `rf-linux` p
 - Produce installable Linux packages using standard tooling:
   - Debian package with `dpkg-deb`
   - type-2 AppImage with `appimagetool`
-  - RPM with `rpmbuild` (verified on Fedora 41)
+  - RPM with `rpmbuild` (verified on Fedora 45)
 - Document runtime requirements, known limitations and verification evidence.
 
 ### Non-goals (this branch)
@@ -273,11 +273,11 @@ Output: `target/linux-rpm/rpmbuild/RPMS/x86_64/rustyfiles-1.3.0~beta.1-1.<dist>.
 sudo dnf install ./target/linux-rpm/rpmbuild/RPMS/x86_64/rustyfiles-*.rpm
 ```
 
-Verified inside a Fedora 41 podman container:
+Verified inside a Fedora 45 podman container:
 
 ```bash
 podman run -dit --name fedora-rustyfiles --network=host \
-  registry.fedoraproject.org/fedora:41 sleep infinity
+  registry.fedoraproject.org/fedora:45 sleep infinity
 podman exec fedora-rustyfiles dnf install -y rpm-build
 # copy sources into /tmp/rpmbuild, then:
 podman exec fedora-rustyfiles rpmbuild -bb --define "_topdir /tmp/rpmbuild" \
@@ -318,7 +318,7 @@ All commands were run from the repository root. Results below reflect the final 
   selected a Vulkan adapter, and remained running until the timeout (exit 124, no crash).
 - AppImage: `--appimage-version` prints the bundled type-2 runtime version; the same
   smoke test ran under the AppImage runtime until timeout (exit 124).
-- Fedora 41 container: `rpm -q rustyfiles` and `rpm -V rustyfiles` clean; `ldd
+- Fedora 45 container: `rpm -q rustyfiles` and `rpm -V rustyfiles` clean; `ldd
   /usr/bin/rustyfiles` resolved all libraries; `rustyfiles --state` executed the CLI path
   and printed the expected JSON error when no instance was running (exit 1 by design).
 
