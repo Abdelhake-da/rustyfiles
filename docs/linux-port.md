@@ -15,7 +15,7 @@ Published packages are attached to the latest GitHub Release:
 | Format | Package | Direct download |
 | --- | --- | --- |
 | Debian / Ubuntu / Mint | `rustyfiles_1.3.0.beta.1_amd64.deb` | <https://github.com/mesangbedo-source/rustyfiles/releases/download/v1.3.0-beta.1-linux/rustyfiles_1.3.0.beta.1_amd64.deb> |
-| Fedora 41 | `rustyfiles-1.3.0.beta.1-1.fc41.x86_64.rpm` | <https://github.com/mesangbedo-source/rustyfiles/releases/download/v1.3.0-beta.1-linux/rustyfiles-1.3.0.beta.1-1.fc41.x86_64.rpm> |
+| Fedora 45 | `rustyfiles-1.3.0.beta.1-1.fc45.x86_64.rpm` | <https://github.com/mesangbedo-source/rustyfiles/releases/download/v1.3.0-beta.1-linux/rustyfiles-1.3.0.beta.1-1.fc45.x86_64.rpm> |
 | Portable | `rustyfiles-1.3.0-beta.1-x86_64.AppImage` | <https://github.com/mesangbedo-source/rustyfiles/releases/download/v1.3.0-beta.1-linux/rustyfiles-1.3.0-beta.1-x86_64.AppImage> |
 | Checksums | `SHA256SUMS` | <https://github.com/mesangbedo-source/rustyfiles/releases/download/v1.3.0-beta.1-linux/SHA256SUMS> |
 
@@ -29,7 +29,7 @@ Quick install:
 sudo dpkg -i rustyfiles_1.3.0.beta.1_amd64.deb
 
 # Fedora
-sudo dnf install ./rustyfiles-1.3.0.beta.1-1.fc41.x86_64.rpm
+sudo dnf install ./rustyfiles-1.3.0.beta.1-1.fc45.x86_64.rpm
 
 # AppImage
 chmod +x rustyfiles-1.3.0-beta.1-x86_64.AppImage
