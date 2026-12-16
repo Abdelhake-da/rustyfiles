@@ -169,6 +169,10 @@ pub mod machine {
         Settings,
         SystemMenu,
         Search,
+        /// Win+A: Windows' Quick Settings, which the dock's control centre stands in for.
+        ControlCentre,
+        /// Win+N: Windows' notification panel, which the dock's notifications stand in for.
+        Notifications,
         TaskView,
     }
 
@@ -291,6 +295,8 @@ pub mod queue {
     const CODE_COMBO_SEARCH: u32 = 21;
     const CODE_COMBO_APP_TEN: u32 = 22;
     const CODE_COMBO_TASK_VIEW: u32 = 23;
+    const CODE_COMBO_CONTROL_CENTRE: u32 = 24;
+    const CODE_COMBO_NOTIFICATIONS: u32 = 25;
 
     fn effect_code(e: Effect) -> u32 {
         match e {
@@ -340,6 +346,8 @@ pub mod queue {
                 Posted::WinCombo(Combo::SystemMenu) => CODE_COMBO_SYSTEM_MENU,
                 Posted::WinCombo(Combo::Search) => CODE_COMBO_SEARCH,
                 Posted::WinCombo(Combo::TaskView) => CODE_COMBO_TASK_VIEW,
+                Posted::WinCombo(Combo::ControlCentre) => CODE_COMBO_CONTROL_CENTRE,
+                Posted::WinCombo(Combo::Notifications) => CODE_COMBO_NOTIFICATIONS,
                 Posted::Chord { effect, seq } => (u32::from(seq) << 16) | (CODE_CHORD + effect_code(effect)),
             }
         }
@@ -360,6 +368,8 @@ pub mod queue {
                 CODE_COMBO_SEARCH => Some(Posted::WinCombo(Combo::Search)),
                 CODE_COMBO_APP_TEN => Some(Posted::WinCombo(Combo::App(9))),
                 CODE_COMBO_TASK_VIEW => Some(Posted::WinCombo(Combo::TaskView)),
+                CODE_COMBO_CONTROL_CENTRE => Some(Posted::WinCombo(Combo::ControlCentre)),
+                CODE_COMBO_NOTIFICATIONS => Some(Posted::WinCombo(Combo::Notifications)),
                 c @ CODE_COMBO_APP..=14 => Some(Posted::WinCombo(Combo::App((c - CODE_COMBO_APP) as u8))),
                 c if c >= CODE_CHORD => effect_of(c - CODE_CHORD).map(|effect| Posted::Chord { effect, seq: (v >> 16) as u16 }),
                 _ => None,
@@ -503,6 +513,7 @@ pub mod service {
         win_e: bool,
         digits: bool,
         search: bool,
+        panels: (bool, bool),
     }
 
     impl KeyService<LowLevelHook> {
@@ -517,6 +528,7 @@ pub mod service {
                 win_e: false,
                 digits: false,
                 search: false,
+                panels: (false, false),
             }
         }
     }
@@ -531,7 +543,7 @@ pub mod service {
             clock: Arc<Clock>,
             log_only: bool,
         ) -> KeyService<F> {
-            KeyService { feed: Some(feed), clock, log_only, running: None, combos: false, win_e: false, digits: false, search: false }
+            KeyService { feed: Some(feed), clock, log_only, running: None, combos: false, win_e: false, digits: false, search: false, panels: (false, false) }
         }
 
         /// Whether any setting is on (the hook is wanted, installed or not).
@@ -570,6 +582,7 @@ pub mod service {
                 shared.set_win_e(self.win_e);
                 shared.set_digits(self.digits);
                 shared.set_search(self.search);
+                shared.set_panels(self.panels.0, self.panels.1);
                 shared.beat(false);
                 self.running = Some(shared);
             } else if let Some(r) = &self.running {
@@ -596,6 +609,14 @@ pub mod service {
             self.search = on;
             if let Some(r) = &self.running {
                 r.set_search(on);
+            }
+        }
+
+        /// Win+A and Win+N open the dock's control centre and notifications (true each).
+        pub fn set_panels(&mut self, control_centre: bool, notifications: bool) {
+            self.panels = (control_centre, notifications);
+            if let Some(r) = &self.running {
+                r.set_panels(control_centre, notifications);
             }
         }
 
@@ -706,6 +727,7 @@ pub mod shared {
         win_e_on: AtomicBool,
         digits_on: AtomicBool,
         search_on: AtomicBool,
+        panels_on: AtomicU8,
         log_only: AtomicBool,
         fullscreen: AtomicBool,
         heartbeat: AtomicU64,
@@ -730,6 +752,7 @@ pub mod shared {
                 win_e_on: AtomicBool::new(false),
                 digits_on: AtomicBool::new(false),
                 search_on: AtomicBool::new(false),
+                panels_on: AtomicU8::new(0),
                 log_only: AtomicBool::new(log_only),
                 fullscreen: AtomicBool::new(false),
                 heartbeat: AtomicU64::new(0),
@@ -839,6 +862,21 @@ pub mod shared {
 
         pub fn set_search(&self, on: bool) {
             self.search_on.store(on, Ordering::Relaxed);
+        }
+
+        /// Whether the chord `c` of the dock's panels (Win+A, Win+N) is to be taken.
+        pub fn panel_on(&self, c: super::machine::Combo) -> bool {
+            let bit = match c {
+                super::machine::Combo::ControlCentre => 1,
+                super::machine::Combo::Notifications => 2,
+                _ => return false,
+            };
+            self.panels_on.load(Ordering::Relaxed) & bit != 0
+        }
+
+        /// Win+A and Win+N are to be taken.
+        pub fn set_panels(&self, control_centre: bool, notifications: bool) {
+            self.panels_on.store(u8::from(control_centre) | (u8::from(notifications) << 1), Ordering::Relaxed);
         }
 
         pub fn stale(&self) -> bool {

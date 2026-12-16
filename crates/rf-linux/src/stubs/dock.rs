@@ -1556,6 +1556,13 @@ pub mod panel {
         }
     }
 
+    /// The panel `rect` moved sideways to the middle of `work`, kept inside it (Start in the middle, as Windows 11's).
+    pub fn centred_in(rect: Rect, work: Rect) -> Rect {
+        let w = rect.width();
+        let left = (work.left + (work.width() - w) / 2).clamp(work.left, (work.right - w).max(work.left));
+        Rect::from_xywh(left, rect.top, w, rect.height())
+    }
+
     pub fn clear_of_islands(panel: Rect, others: &[Rect], scale: f32, work: Rect, edge: DockEdge) -> Rect {
         let gap = px(GAP, scale);
         match edge {
@@ -2286,6 +2293,20 @@ pub mod startlist {
             out.push(Row::App(i));
         }
         out
+    }
+
+    /// Index cells point to actual list rows, including the first non-Latin group.
+    pub fn jump_index(rows: &[Row], turkish: bool) -> Vec<(char, Option<usize>)> {
+        let letters = if turkish { "ABCÇDEFGĞHIİJKLMNOÖPRSŞTUÜVYZ" } else { "ABCDEFGHIJKLMNOPQRSTUVWXYZ" };
+        let mut cells: Vec<_> = "&#".chars().chain(letters.chars()).chain(['🌐']).map(|c| (c, None)).collect();
+        let other = cells.len() - 1;
+        for (i, row) in rows.iter().enumerate() {
+            if let Row::Header(header) = row {
+                let slot = cells[..other].iter().position(|(c, _)| header.starts_with(*c)).unwrap_or(other);
+                cells[slot].1.get_or_insert(i);
+            }
+        }
+        cells
     }
 
     pub fn row_of_app(rows: &[Row], app: usize) -> Option<usize> {
@@ -3206,6 +3227,34 @@ pub mod badges {
             for x in 0..w {
                 let o = row + ((x / k) * 4) as usize;
                 out.extend_from_slice(p.bgra.get(o..o + 4)?);
+            }
+        }
+        IconBitmap::new(w, h, out)
+    }
+
+    /// The picture `k` times larger, drawn smoothly (Catmull-Rom), for a badge shown on an icon that has grown (issue 3051).
+    pub fn enlarged(p: &IconBitmap, k: u32) -> Option<IconBitmap> {
+        if k <= 1 {
+            return repeated(p, 1);
+        }
+        let (w, h) = (p.width.checked_mul(k)?, p.height.checked_mul(k)?);
+        let mut pre = p.bgra.clone();
+        for px in pre.chunks_exact_mut(4) {
+            let a = px[3] as u32;
+            for c in &mut px[..3] {
+                *c = ((*c as u32 * a + 127) / 255) as u8;
+            }
+        }
+        let src = image::RgbaImage::from_raw(p.width, p.height, pre)?;
+        let mut out = image::imageops::resize(&src, w, h, image::imageops::FilterType::CatmullRom).into_raw();
+        for px in out.chunks_exact_mut(4) {
+            let a = px[3] as u32;
+            if a == 0 {
+                px[..3].fill(0);
+            } else {
+                for c in &mut px[..3] {
+                    *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+                }
             }
         }
         IconBitmap::new(w, h, out)
@@ -6207,6 +6256,14 @@ pub mod startpage {
         HomeLayout { rows, per_page, pages: pins.div_ceil(per_page).max(1), rec_rows }
     }
 
+    /// Page the pins rather than squeezing the alphabetical list out of the overview.
+    pub fn overview_layout(h: f32, pins: usize) -> HomeLayout {
+        let max_rows = ((h - CHROME_H - HEAD_H * 2.0 - SECTION_GAP - 126.0) / TILE_H).floor().clamp(0.0, 2.0) as usize;
+        let rows = pins.div_ceil(COLS).min(max_rows.max(1));
+        let per_page = rows.max(1) * COLS;
+        HomeLayout { rows, per_page, pages: pins.div_ceil(per_page).max(1), rec_rows: 0 }
+    }
+
     pub fn page_of(pin: usize, per_page: usize) -> usize {
         pin / per_page.max(1)
     }
@@ -8940,6 +8997,12 @@ pub mod tray_strip {
         Middle,
         KeySelect,
         KeyContext,
+        /// The pointer entered the icon.
+        HoverIn,
+        /// The pointer moved inside the icon.
+        HoverMove,
+        /// The pointer left the icon.
+        HoverOut,
     }
 
     pub fn pointer_click(button: PointerButton, click_count: usize) -> ClickKind {

@@ -1244,3 +1244,14 @@
             Self::new()
         }
     }
+
+    pub mod explorer_icons {
+        //! Explorer's desktop icons are Explorer's own: hiding them or giving them back does nothing on Linux.
+        use std::path::Path;
+
+        pub const RECORD_FILE: &str = "explorer-icons-hidden.txt";
+        pub fn hide(_record: Option<&Path>) {}
+        pub fn show_back(_record: Option<&Path>) {}
+        pub fn show_back_now() -> bool { false }
+        pub fn recover(_record: &Path) {}
+    }

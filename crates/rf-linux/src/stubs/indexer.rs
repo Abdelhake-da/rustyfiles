@@ -4,6 +4,7 @@
     pub fn start(_roots: Vec<PathBuf>, _dir: PathBuf) {}
     pub fn stop() {}
     pub fn status() -> Vec<(PathBuf, State, usize, usize)> { Vec::new() }
+    pub fn entries_so_far() -> Vec<(PathBuf, usize)> { Vec::new() }
     pub fn local_roots(_hard_drives: bool) -> Vec<PathBuf> { Vec::new() }
     pub fn network_roots() -> Vec<PathBuf> { Vec::new() }
     pub fn roots_for_letters(_letters: &[String]) -> Vec<PathBuf> { Vec::new() }

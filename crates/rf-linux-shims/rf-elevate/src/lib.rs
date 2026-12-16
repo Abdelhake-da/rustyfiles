@@ -37,6 +37,8 @@ pub enum Request {
     Mft(char),
     Shortcut(ShortcutSave),
     DeleteShared(Vec<String>),
+    UsbStop(char),
+    UsbResume(String),
 }
 
 pub fn parse_version_answer(s: &str) -> Option<(u32, bool)> {
