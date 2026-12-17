@@ -237,7 +237,7 @@
         /// again to the nearest XdndAware ancestor (the spec's "the window under the cursor or the
         /// nearest ancestor that is aware"), skipping our own floating drag window.
         pub(super) fn target_at(conn: &impl Connection, root: Window, x: i16, y: i16, atoms: &Atoms, ours: Window) -> Option<(Window, u32)> {
-            log::warn!(">>> target_at start at ({}, {}) ours=0x{:x}", x, y, ours);
+            log::debug!("target_at start at ({}, {}) ours=0x{:x}", x, y, ours);
             let mut chain = vec![root];
             let mut cur = root;
             loop {
@@ -245,17 +245,17 @@
                     Ok(cookie) => match cookie.reply() {
                         Ok(r) => r,
                         Err(e) => {
-                            log::warn!("target_at: translate_coordinates reply error: {:?}", e);
+                            log::debug!("target_at: translate_coordinates reply error: {:?}", e);
                             return None;
                         }
                     },
                     Err(e) => {
-                        log::warn!("target_at: translate_coordinates request error: {:?}", e);
+                        log::debug!("target_at: translate_coordinates request error: {:?}", e);
                         return None;
                     }
                 };
                 let child = tr.child;
-                log::warn!("  cur=0x{:x} child=0x{:x}", cur, child);
+                log::debug!("  cur=0x{:x} child=0x{:x}", cur, child);
                 if child == x11rb::NONE || child == ours {
                     let tree = match conn.query_tree(cur).ok().and_then(|r| r.reply().ok()) {
                         Some(t) => t,
@@ -299,7 +299,7 @@
                     break;
                 }
             }
-            log::warn!("  chain complete: {:?}", chain);
+            log::debug!("  chain complete: {:?}", chain);
             for &win in chain.iter().skip(1).rev() {
                 if win == ours {
                     continue;
@@ -308,7 +308,7 @@
                     return Some((proxy_for(conn, win, atoms), version));
                 }
             }
-            log::warn!("  chain has no aware windows");
+            log::debug!("  chain has no aware windows");
             None
         }
 
@@ -522,10 +522,10 @@
                             draw_badge(conn, win, gc, label, is_dir, has_font);
                         }
                         Event::ClientMessage(c) => {
-                            log::warn!("drag: ClientMessage type_={} from window=0x{:x}", c.type_, c.window);
+                            log::debug!("drag: ClientMessage type_={} from window=0x{:x}", c.type_, c.window);
                             if c.type_ == atoms.xdnd_status {
                                 let d = c.data.as_data32();
-                                log::warn!("drag: received XdndStatus from 0x{:x}: flags={:x}, action={:x}", c.window, d[1], d[4]);
+                                log::debug!("drag: received XdndStatus from 0x{:x}: flags={:x}, action={:x}", c.window, d[1], d[4]);
                                 let now_accepted = d[1] & 1 != 0;
                                 if now_accepted != accepted {
                                     accepted = now_accepted;
@@ -538,12 +538,12 @@
                                     _ => super::DropEffect(0),
                                 };
                             } else if c.type_ == atoms.xdnd_finished {
-                                log::warn!("drag: received XdndFinished from 0x{:x}", c.window);
+                                log::debug!("drag: received XdndFinished from 0x{:x}", c.window);
                                 return Ok(effect);
                             }
                         }
                         Event::SelectionRequest(req) => {
-                            log::warn!("drag: received SelectionRequest: selection={} target={} property={}", req.selection, req.target, req.property);
+                            log::debug!("drag: received SelectionRequest: selection={} target={} property={}", req.selection, req.target, req.property);
                             serve_selection(conn, atoms, &uris, req);
                         }
                         _ => {}
@@ -581,7 +581,7 @@
                 // keep the target under the pointer current
                 let now = target_at(conn, root, x, y, atoms, win);
                 if now != target {
-                    log::warn!("drag: target changed from {:?} to {:?}", target, now);
+                    log::debug!("drag: target changed from {:?} to {:?}", target, now);
                     if let Some((old, _)) = target {
                         send_message(conn, old, atoms.xdnd_leave, [win, 0, 0, 0, 0]);
                     }
