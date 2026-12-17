@@ -39,6 +39,11 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
       - name: Build Debian package
         run: ./packaging/linux/build-deb.sh
 
@@ -110,5 +115,6 @@ jobs:
               --notes-file release-notes.md
           fi
           gh release upload "$TAG" *.deb *.AppImage *.rpm SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
-          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" \
+          REL_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq .id)
+          gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${REL_ID}" \
             -F prerelease=false -F make_latest=true >/dev/null
