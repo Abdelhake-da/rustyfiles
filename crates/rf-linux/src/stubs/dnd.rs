@@ -140,36 +140,40 @@
             CopyOnly,
         }
 
-        struct Atoms {
-            xdnd_selection: Atom,
-            xdnd_aware: Atom,
-            xdnd_enter: Atom,
-            xdnd_position: Atom,
-            xdnd_status: Atom,
-            xdnd_leave: Atom,
-            xdnd_drop: Atom,
-            xdnd_finished: Atom,
-            xdnd_action_copy: Atom,
-            xdnd_action_move: Atom,
-            xdnd_proxy: Atom,
-            uri_list: Atom,
+        pub struct Atoms {
+            pub xdnd_selection: Atom,
+            pub xdnd_aware: Atom,
+            pub xdnd_enter: Atom,
+            pub xdnd_position: Atom,
+            pub xdnd_status: Atom,
+            pub xdnd_leave: Atom,
+            pub xdnd_drop: Atom,
+            pub xdnd_finished: Atom,
+            pub xdnd_action_copy: Atom,
+            pub xdnd_action_move: Atom,
+            pub xdnd_proxy: Atom,
+            pub xdnd_type_list: Atom,
+            pub uri_list: Atom,
+            pub targets: Atom,
         }
 
-        fn intern(conn: &impl Connection) -> anyhow::Result<Atoms> {
-            let get = |name: &str| conn.intern_atom(false, name.as_bytes()).map_err(anyhow::Error::from).and_then(|c| c.reply().map_err(anyhow::Error::from)).map(|r| r.atom);
+        pub fn intern(conn: &impl Connection) -> anyhow::Result<Atoms> {
+            let getter = |name: &str| conn.intern_atom(false, name.as_bytes()).map_err(anyhow::Error::from).and_then(|c| c.reply().map_err(anyhow::Error::from)).map(|r| r.atom);
             Ok(Atoms {
-                xdnd_selection: get("XdndSelection")?,
-                xdnd_aware: get("XdndAware")?,
-                xdnd_enter: get("XdndEnter")?,
-                xdnd_position: get("XdndPosition")?,
-                xdnd_status: get("XdndStatus")?,
-                xdnd_leave: get("XdndLeave")?,
-                xdnd_drop: get("XdndDrop")?,
-                xdnd_finished: get("XdndFinished")?,
-                xdnd_action_copy: get("XdndActionCopy")?,
-                xdnd_action_move: get("XdndActionMove")?,
-                xdnd_proxy: get("XdndProxy")?,
-                uri_list: get("text/uri-list")?,
+                xdnd_selection: getter("XdndSelection")?,
+                xdnd_aware: getter("XdndAware")?,
+                xdnd_enter: getter("XdndEnter")?,
+                xdnd_position: getter("XdndPosition")?,
+                xdnd_status: getter("XdndStatus")?,
+                xdnd_leave: getter("XdndLeave")?,
+                xdnd_drop: getter("XdndDrop")?,
+                xdnd_finished: getter("XdndFinished")?,
+                xdnd_action_copy: getter("XdndActionCopy")?,
+                xdnd_action_move: getter("XdndActionMove")?,
+                xdnd_proxy: getter("XdndProxy")?,
+                xdnd_type_list: getter("XdndTypeList")?,
+                uri_list: getter("text/uri-list")?,
+                targets: getter("TARGETS")?,
             })
         }
 
@@ -206,9 +210,12 @@
             let _ = conn.send_event(false, target, EventMask::NO_EVENT, message);
         }
 
-        /// The XdndAware version of `win`, if it is a drop target at all.
+        /// The XdndAware version of `win`, if it is a drop target at all. The property type is
+        /// read as ANY, not ATOM: gpui-pre-linux stores it under the interned name "XA_ATOM"
+        /// (atom 973 on this session) instead of the protocol's XA_ATOM, so a strict type
+        /// filter would see our own windows — and any app doing the same — as unaware.
         fn aware_version(conn: &impl Connection, win: Window, atoms: &Atoms) -> Option<u32> {
-            let reply = conn.get_property(false, win, atoms.xdnd_aware, AtomEnum::ATOM, 0, 1).ok()?.reply().ok()?;
+            let reply = conn.get_property(false, win, atoms.xdnd_aware, AtomEnum::ANY, 0, 1).ok()?.reply().ok()?;
             let v = reply.value32()?.next()?;
             Some(v.min(XDND_VERSION))
         }
@@ -216,7 +223,7 @@
         /// Walks from `win` up its ancestry, then follows XdndProxy once, to the window the XDND
         /// conversation belongs with; `aware` is the version of the first XdndAware window found.
         fn proxy_for(conn: &impl Connection, win: Window, atoms: &Atoms) -> Window {
-            if let Ok(Ok(reply)) = conn.get_property(false, win, atoms.xdnd_proxy, AtomEnum::WINDOW, 0, 1).map(|c| c.reply()) {
+            if let Ok(Ok(reply)) = conn.get_property(false, win, atoms.xdnd_proxy, AtomEnum::ANY, 0, 1).map(|c| c.reply()) {
                 if let Some(proxy) = reply.value32().and_then(|mut v| v.next()) {
                     if proxy != x11rb::NONE as u32 && proxy != win {
                         return proxy;
@@ -229,17 +236,27 @@
         /// The drop target at root position `(x, y)`: down the window tree under the point, then up
         /// again to the nearest XdndAware ancestor (the spec's "the window under the cursor or the
         /// nearest ancestor that is aware"), skipping our own floating drag window.
-        fn target_at(conn: &impl Connection, root: Window, x: i16, y: i16, atoms: &Atoms, ours: Window) -> Option<(Window, u32)> {
-            // the chain root → … → deepest window holding the point
+        pub(super) fn target_at(conn: &impl Connection, root: Window, x: i16, y: i16, atoms: &Atoms, ours: Window) -> Option<(Window, u32)> {
+            log::warn!(">>> target_at start at ({}, {}) ours=0x{:x}", x, y, ours);
             let mut chain = vec![root];
             let mut cur = root;
-            let (mut px, mut py) = (x, y);
             loop {
-                // X11's translate_coordinates gives the viewable child directly
-                let tr = conn.translate_coordinates(cur, cur, px, py).ok().and_then(|r| r.reply().ok());
-                let child = tr.as_ref().map(|t| t.child).unwrap_or(x11rb::NONE);
+                let tr = match conn.translate_coordinates(root, cur, x, y) {
+                    Ok(cookie) => match cookie.reply() {
+                        Ok(r) => r,
+                        Err(e) => {
+                            log::warn!("target_at: translate_coordinates reply error: {:?}", e);
+                            return None;
+                        }
+                    },
+                    Err(e) => {
+                        log::warn!("target_at: translate_coordinates request error: {:?}", e);
+                        return None;
+                    }
+                };
+                let child = tr.child;
+                log::warn!("  cur=0x{:x} child=0x{:x}", cur, child);
                 if child == x11rb::NONE || child == ours {
-                    // if translate_coordinates returned ours or none, search viewable children skipping ours
                     let tree = match conn.query_tree(cur).ok().and_then(|r| r.reply().ok()) {
                         Some(t) => t,
                         None => break,
@@ -254,7 +271,7 @@
                                 continue;
                             }
                         }
-                        let ctr = match conn.translate_coordinates(cur, c, px, py).ok().and_then(|r| r.reply().ok()) {
+                        let ctr = match conn.translate_coordinates(root, c, x, y).ok().and_then(|r| r.reply().ok()) {
                             Some(t) => t,
                             None => continue,
                         };
@@ -263,32 +280,26 @@
                             None => continue,
                         };
                         if ctr.dst_x >= 0 && ctr.dst_y >= 0 && ctr.dst_x < g.width as i16 && ctr.dst_y < g.height as i16 {
-                            found = Some((c, ctr.dst_x, ctr.dst_y));
+                            found = Some(c);
                             break;
                         }
                     }
                     match found {
-                        Some((c, cx, cy)) => {
+                        Some(c) => {
                             chain.push(c);
                             cur = c;
-                            px = cx;
-                            py = cy;
                         }
                         None => break,
                     }
-                } else if let Some(t) = tr {
+                } else {
                     chain.push(child);
                     cur = child;
-                    px = t.dst_x;
-                    py = t.dst_y;
-                } else {
-                    break;
                 }
                 if chain.len() > 40 {
                     break;
                 }
             }
-            // deepest first: the nearest aware ancestor, honouring XdndProxy
+            log::warn!("  chain complete: {:?}", chain);
             for &win in chain.iter().skip(1).rev() {
                 if win == ours {
                     continue;
@@ -297,6 +308,7 @@
                     return Some((proxy_for(conn, win, atoms), version));
                 }
             }
+            log::warn!("  chain has no aware windows");
             None
         }
 
@@ -376,6 +388,7 @@
                     .override_redirect(1),
             )?;
             conn.change_property32(PropMode::REPLACE, win, atoms.xdnd_aware, AtomEnum::ATOM, &[XDND_VERSION])?;
+            conn.change_property32(PropMode::REPLACE, win, atoms.xdnd_type_list, AtomEnum::ATOM, &[atoms.uri_list])?;
             conn.map_window(win)?;
 
             let font = conn.generate_id()?;
@@ -428,7 +441,18 @@
                 return Ok(super::DropEffect(0));
             }
 
-            conn.set_selection_owner(win, atoms.xdnd_selection, Time::CURRENT_TIME)?;
+            // Get the current server timestamp via PropertyNotify on our own window (ICCCM recommended)
+            let mut server_time = 0u32;
+            let _ = conn.change_property32(PropMode::APPEND, win, atoms.xdnd_selection, AtomEnum::ATOM, &[]);
+            let _ = conn.flush();
+            while let Ok(Some(ev)) = conn.poll_for_event() {
+                if let Event::PropertyNotify(pn) = ev {
+                    server_time = pn.time;
+                    break;
+                }
+            }
+
+            conn.set_selection_owner(win, atoms.xdnd_selection, server_time)?;
             let owner = conn.get_selection_owner(atoms.xdnd_selection)?.reply()?.owner;
             if owner != win {
                 conn.flush()?;
@@ -442,7 +466,7 @@
             super::DRAGGING.store(true, std::sync::atomic::Ordering::SeqCst);
             conn.flush()?;
 
-            let r = loop_events(conn, root, win, atoms, uris, offer, gc, label, is_dir, has_font, screen_w, screen_h, width, height);
+            let r = loop_events(conn, root, win, atoms, uris, offer, server_time, gc, label, is_dir, has_font, screen_w, screen_h, width, height);
 
             super::DRAGGING.store(false, std::sync::atomic::Ordering::SeqCst);
             conn.set_selection_owner(x11rb::NONE, atoms.xdnd_selection, Time::CURRENT_TIME)?;
@@ -461,6 +485,7 @@
             atoms: &Atoms,
             uris: Vec<u8>,
             offer: Offer,
+            server_time: u32,
             gc: Gcontext,
             label: &str,
             is_dir: bool,
@@ -497,8 +522,10 @@
                             draw_badge(conn, win, gc, label, is_dir, has_font);
                         }
                         Event::ClientMessage(c) => {
+                            log::warn!("drag: ClientMessage type_={} from window=0x{:x}", c.type_, c.window);
                             if c.type_ == atoms.xdnd_status {
                                 let d = c.data.as_data32();
+                                log::warn!("drag: received XdndStatus from 0x{:x}: flags={:x}, action={:x}", c.window, d[1], d[4]);
                                 let now_accepted = d[1] & 1 != 0;
                                 if now_accepted != accepted {
                                     accepted = now_accepted;
@@ -511,10 +538,12 @@
                                     _ => super::DropEffect(0),
                                 };
                             } else if c.type_ == atoms.xdnd_finished {
+                                log::warn!("drag: received XdndFinished from 0x{:x}", c.window);
                                 return Ok(effect);
                             }
                         }
                         Event::SelectionRequest(req) => {
+                            log::warn!("drag: received SelectionRequest: selection={} target={} property={}", req.selection, req.target, req.property);
                             serve_selection(conn, atoms, &uris, req);
                         }
                         _ => {}
@@ -547,6 +576,43 @@
                         conn.flush()?;
                     }
                     break;
+                }
+
+                // keep the target under the pointer current
+                let now = target_at(conn, root, x, y, atoms, win);
+                if now != target {
+                    log::warn!("drag: target changed from {:?} to {:?}", target, now);
+                    if let Some((old, _)) = target {
+                        send_message(conn, old, atoms.xdnd_leave, [win, 0, 0, 0, 0]);
+                    }
+                    accepted = false;
+                    if let Some((new, version)) = now {
+                        // (the enter's three slots are the DATA TYPES on offer, not actions — the action
+                        // is proposed in each position message instead, per the XDND spec; the version
+                        // is packed in the top byte of data[1], not the low one, so GTK and Qt see it)
+                        let ver = if version <= 5 { version } else { 5 };
+                        send_message(conn, new, atoms.xdnd_enter, [win, (ver << 24), atoms.uri_list, 0, 0]);
+                    }
+                    target = now;
+                }
+                if let Some((t, version)) = target {
+                    let state = qp.mask;
+                    let shift = state.contains(KeyButMask::SHIFT);
+                    let ctrl = state.contains(KeyButMask::CONTROL);
+                    let want = if version >= 2 {
+                        if offer == Offer::CopyOnly || (ctrl && !shift) {
+                            atoms.xdnd_action_copy
+                        } else if shift && !ctrl && offer == Offer::CopyMove {
+                            atoms.xdnd_action_move
+                        } else {
+                            atoms.xdnd_action_copy
+                        }
+                    } else {
+                        0
+                    };
+                    let pos = (((x as i32) & 0xffff) as u32) << 16 | ((y as i32) & 0xffff) as u32;
+                    send_message(conn, t, atoms.xdnd_position, [win, 0, pos, server_time, want]);
+                    let _ = conn.flush();
                 }
 
                 if !down {
@@ -586,7 +652,7 @@
                     match (target, accepted) {
                         (Some((t, _)), true) => {
                             log::info!("drag: sending xdnd_drop to target {t:#x}");
-                            send_message(conn, t, atoms.xdnd_drop, [win, 0, 0, 0, 0]);
+                            send_message(conn, t, atoms.xdnd_drop, [win, 0, server_time, 0, 0]);
                             conn.flush()?;
                             dropped = Some(Instant::now());
                         }
@@ -602,38 +668,6 @@
                         }
                     }
                     continue;
-                }
-
-                // still dragging: keep the target under the pointer current
-                let now = target_at(conn, root, x, y, atoms, win);
-                if now != target {
-                    if let Some((old, _)) = target {
-                        send_message(conn, old, atoms.xdnd_leave, [win, 0, 0, 0, 0]);
-                    }
-                    accepted = false;
-                    if let Some((new, version)) = now {
-                        // (the enter's three slots are the DATA TYPES on offer, not actions — the action
-                        // is proposed in each position message instead, per the XDND spec)
-                        send_message(conn, new, atoms.xdnd_enter, [win, version << 8, atoms.uri_list, 0, 0]);
-                    }
-                    target = now;
-                }
-                if let Some((t, version)) = target {
-                    let state = qp.mask;
-                    let shift = state.contains(KeyButMask::SHIFT);
-                    let ctrl = state.contains(KeyButMask::CONTROL);
-                    let want = if version >= 2 {
-                        if offer == Offer::CopyOnly || (ctrl && !shift) {
-                            atoms.xdnd_action_copy
-                        } else if shift && !ctrl && offer == Offer::CopyMove {
-                            atoms.xdnd_action_move
-                        } else {
-                            atoms.xdnd_action_copy
-                        }
-                    } else {
-                        0
-                    };
-                    send_message(conn, t, atoms.xdnd_position, [win, 0, ((x as u16) as u32) << 16 | (y as u16) as u32, 0, want]);
                 }
                 conn.flush()?;
                 std::thread::sleep(Duration::from_millis(16));
@@ -666,11 +700,16 @@
         /// small — a URI per path — so no INCR slicing is needed; oversized or odd requests get a
         /// refusal, as the spec allows.
         fn serve_selection(conn: &RustConnection, atoms: &Atoms, uris: &[u8], req: SelectionRequestEvent) {
-            let mut property = req.property;
-            if req.selection == atoms.xdnd_selection && req.target == atoms.uri_list {
+            let mut property = x11rb::NONE as u32;
+            if req.selection == atoms.xdnd_selection {
                 let prop = if req.property == x11rb::NONE as u32 { req.target } else { req.property };
-                let _ = conn.change_property8(PropMode::REPLACE, req.requestor, prop, atoms.uri_list, uris);
-                property = prop;
+                if req.target == atoms.targets {
+                    let _ = conn.change_property32(PropMode::REPLACE, req.requestor, prop, AtomEnum::ATOM, &[atoms.uri_list, atoms.targets]);
+                    property = prop;
+                } else if req.target == atoms.uri_list {
+                    let _ = conn.change_property8(PropMode::REPLACE, req.requestor, prop, atoms.uri_list, uris);
+                    property = prop;
+                }
             }
             let ev = x11rb::protocol::xproto::SelectionNotifyEvent {
                 response_type: x11rb::protocol::xproto::SELECTION_NOTIFY_EVENT,
@@ -679,7 +718,7 @@
                 requestor: req.requestor,
                 selection: req.selection,
                 target: req.target,
-                property: if uris.is_empty() { x11rb::NONE as u32 } else { property },
+                property,
             };
             let _ = conn.send_event(false, req.requestor, EventMask::NO_EVENT, ev);
         }

@@ -1516,8 +1516,10 @@ pub mod fileops {
     }
     /// (Windows only: there a name such as `nul` is a device's; here it is a file like any other)
     pub fn device_named(_p: &Path) -> bool { false }
-    pub fn rename(_path: &Path, _new_name: &str) -> anyhow::Result<bool> {
-        anyhow::bail!("not implemented on Linux yet")
+    pub fn rename(path: &Path, new_name: &str) -> anyhow::Result<bool> {
+        let to = path.with_file_name(new_name);
+        rename_no_replace(path, &to)?;
+        Ok(true)
     }
     pub fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
         use std::ffi::CString;
