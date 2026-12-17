@@ -343,6 +343,10 @@ All commands were run from the repository root. Results below reflect the final 
 - Fedora 45 container: `rpm -q rustyfiles` and `rpm -V rustyfiles` clean; `ldd
   /usr/bin/rustyfiles` resolved all libraries; `rustyfiles --state` executed the CLI path
   and printed the expected JSON error when no instance was running (exit 1 by design).
+- Automated CI workflow: the `Linux packages` GitHub Actions workflow was dispatched for
+  tag `v1.3.0-beta.1-linux` and completed successfully, building all three packages,
+  uploading the workflow artifact (`rustyfiles-linux-packages`), and publishing/replacing
+  the release assets and `SHA256SUMS`.
 
 ### Not verified here
 
