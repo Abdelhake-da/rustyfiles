@@ -1796,6 +1796,7 @@ fn row_content(
     original_icons: bool,
     cx: &mut App,
 ) -> AnyElement {
+    let big_image = matches!(icon, MenuIcon::Image(_));
     let icon_el: AnyElement = match icon {
         MenuIcon::None => div().into_any_element(),
         MenuIcon::Lucide(l) => {
@@ -1805,7 +1806,9 @@ fn row_content(
         MenuIcon::Tinted(l, c) => lucide_menu_icon(l, explorer_context, original_icons, Some(c)),
         MenuIcon::Image(img) => div()
             .when(!enabled, |d| d.opacity(0.45))
-            .child(gpui_kit::img(img).size(icon_size()))
+            // a program's own icon at the size the "Open with" menu of the desktop draws it: at 16 px a coloured
+            // logo is a smudge its owner cannot tell from the next program's
+            .child(gpui_kit::img(img).size(px(sized(24.))))
             .into_any_element(),
         MenuIcon::Mask(mask) => {
             let color = if enabled { p.text } else { p.text_tertiary };
@@ -1833,7 +1836,15 @@ fn row_content(
                 .then(|| Icon::new(L::Check).size(px(14.)).text_color(if enabled { p.text } else { p.text_tertiary }).into_any_element());
             d.child(div().w(px(liquid::TICK_COL)).ml(px(-6.)).flex_shrink_0().flex().items_center().justify_center().children(lead_side.flatten().or(ticked)))
         })
-        .child(div().w(icon_size()).flex_shrink_0().flex().items_center().justify_center().child(icon_el))
+        .child(
+            div()
+                .w(if big_image { px(sized(24.)) } else { icon_size() })
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon_el),
+        )
         .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(label))
         .children(end_side.map(|b| div().flex_shrink_0().flex().items_center().justify_center().child(b)))
         .children(hint.map(|h| div().flex_shrink_0().text_xs().text_color(p.text_secondary).child(h)))
