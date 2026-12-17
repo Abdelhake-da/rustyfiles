@@ -296,6 +296,28 @@ sha256sum linux-deb/rustyfiles_*.deb \
           linux-rpm/rpmbuild/RPMS/x86_64/rustyfiles-*.rpm > SHA256SUMS
 ```
 
+### 6.5 Automated publishing (GitHub Actions)
+
+`.github/workflows/linux-packages.yml` builds and publishes the Linux packages:
+
+- **Triggers:** pushing a tag matching `v*-linux*` (for example
+  `v1.3.0-beta.1-linux`), or manual `workflow_dispatch`.
+- **Build job (ubuntu-latest):** installs the Linux build dependencies
+  (`libxcb1-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libfreetype-dev`,
+  `libfontconfig1-dev`, `rpm`), sets up stable Rust with a cached Cargo build, then runs
+  `packaging/linux/build-deb.sh`, `build-appimage.sh` (extract-and-run mode, no FUSE) and
+  `build-rpm.sh` with `RPM_DIST=.fc45`.
+- **Checksums:** `SHA256SUMS` is generated in `dist/` using the asset names GitHub serves
+  (`~` normalized to `.`).
+- **Artifacts:** the packages and checksum file are attached to the workflow run via
+  `actions/upload-artifact`.
+- **Publishing:** on a tag push, or a manual dispatch with the optional `tag` input, the
+  workflow creates the GitHub release when it does not exist, uploads/replaces the assets
+  with `gh release upload --clobber`, and marks the release as latest with
+  `gh api PATCH repos/<owner>/<repo>/releases/<release-id>`.
+- A manual dispatch with no `tag` input only builds and uploads the workflow artifacts,
+  which is useful for testing packaging changes without publishing.
+
 ## 7. Verification
 
 All commands were run from the repository root. Results below reflect the final tree.
